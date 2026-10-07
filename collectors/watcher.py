@@ -16,17 +16,31 @@ class MyHandler(FileSystemEventHandler):
     def check(event) -> bool:
         return not event.is_directory
 
+    @staticmethod
+    def filter_files(event: FileSystemEvent) -> bool:
+        files = ["hosts", "passwd"]
+        if (event.src_path == os.path.realpath(TARGETS[1]+files[0]) or
+            event.src_path == os.path.realpath(TARGETS[1]+files[1])):
+            return True
+        return False
+
+
     def on_any_event(self, event: FileSystemEvent) -> None:
         if MyHandler.check(event):
             print(f"🔍 Detected file: {event}")
-            queue_logs.put(event)
+            if MyHandler.filter_files(event):
+                queue_logs.put(event)
+
 
 handler = MyHandler()
 observer = Observer()
 
 for path_ in TARGETS:
     path = os.path.realpath(path_)
-    observer.schedule(handler, path=path, recursive=True)
+    if os.path.isfile(path):
+        observer.schedule(handler, path=path, recursive=False)
+    else:
+        observer.schedule(handler, path=path, recursive=True)
 observer.start()
 
 try:
