@@ -3,7 +3,7 @@ from pathlib import Path
 
 TARGETS = [
     "/home/user/test",
-    "/etc/",
+    "/etc"
 ]
 EVENTS_FILE = Path(__file__).parent / "data" / "events.jsonl"
 
