@@ -1,7 +1,6 @@
 from watchdog.events import FileSystemEventHandler, FileSystemEvent
 import sys
 from pathlib import Path
-from watchdog.observers import Observer
 import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -61,29 +60,7 @@ class MyHandler(FileSystemEventHandler):
     def on_any_event(self, event: FileSystemEvent) -> None:
         if MyHandler.check_dir(event):
             if MyHandler.filter_dir(event):
-                print(f"🔍 Detected new in directory: {event}")
                 queue_logs.put(event)
         else:
             if MyHandler.filter_files(event):
-                print(f"🔍 Detected new file: {event}")
                 queue_logs.put(event)
-
-
-handler = MyHandler()
-observer = Observer()
-
-for path_ in TARGETS:
-    path = os.path.realpath(path_)
-    if path == os.path.realpath(TARGETS[1]):
-        observer.schedule(handler, path=path, recursive=False)
-    else:
-        observer.schedule(handler, path=path, recursive=True)
-observer.start()
-
-try:
-    while observer.is_alive():
-        observer.join(1)
-except KeyboardInterrupt:
-    observer.stop()
-    print("🔴  Watchdog stopped!")
-observer.join()
