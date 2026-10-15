@@ -20,25 +20,21 @@ class MyHandler(FileSystemEventHandler):
     @staticmethod
     def filter_files(event: FileSystemEvent) -> bool:
         files = ["hosts", "passwd"]
+        dir_path = Path(os.path.realpath(TARGETS[0]))
+        event_src_path = Path(os.path.realpath(event.src_path))
 
         if event.event_type in MyHandler.EVENTS:
             if (os.path.realpath(event.src_path) == os.path.realpath(os.path.join(TARGETS[1], files[0])) or
                 os.path.realpath(event.src_path) == os.path.realpath(os.path.join(TARGETS[1], files[1]))):
                 return True
-
-            if (event.event_type == MyHandler.EVENTS[3] and
-                    (os.path.realpath(event.dest_path) == os.path.realpath(os.path.join(TARGETS[1], files[0])) or
-                     os.path.realpath(event.dest_path) == os.path.realpath(os.path.join(TARGETS[1], files[1])))):
-                return True
-
-            dir_path = Path(os.path.realpath(TARGETS[0]))
-            event_src_path = Path(os.path.realpath(event.src_path))
-
             if event_src_path.is_relative_to(dir_path):
                 return True
 
             if event.event_type == MyHandler.EVENTS[3]:
                 event_dest_path = Path(os.path.realpath(event.dest_path))
+                if (os.path.realpath(event.dest_path) == os.path.realpath(os.path.join(TARGETS[1], files[0])) or
+                    os.path.realpath(event.dest_path) == os.path.realpath(os.path.join(TARGETS[1], files[1]))):
+                    return True
                 if event_dest_path.is_relative_to(dir_path):
                     return True
         return False
