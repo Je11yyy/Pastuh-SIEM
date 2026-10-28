@@ -1,10 +1,10 @@
 import threading
-from collectors.watcher import MyHandler
+from collectors.watch_event import MyHandler
 import os
 from watchdog.observers import Observer
 from config import TARGETS
 from models import queue_logs
-from processing.worker import MyWorker
+from processing.work_files import MyWorker
 
 def main() -> None:
     handler = MyHandler()
