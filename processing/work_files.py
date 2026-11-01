@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 import hashlib
 from watchdog.events import FileSystemEvent
+from datetime import datetime, timezone
 from enum import Enum, auto
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -31,37 +32,67 @@ class MyWorker:
             match mypath:
                 case None:
                     if event_get.event_type == "deleted":
-                        result = [(Path(event_get.src_path), None, STATES.DELETED)]
+                        result = (Path(event_get.src_path), None, None, STATES.DELETED)
+                    elif event_get.event_type == "moved":
+                        result = (Path(event_get.src_path), None, None, STATES.SKIPPED)
                     else:
-                        print(f"No file path to hash: {event_get}")
+                        continue
+                    dict_log =  MyWorker.normalizer(event=event_get, result=result)
+                    print(dict_log)
 
                 case _ if mypath.is_dir():
-                    result = MyWorker.walk_dir(mypath)
+                    results = MyWorker.walk_dir(mypath)
+                    
+                    for elem in results:
+                        dict_log =  MyWorker.normalizer(event=event_get, result=elem)
+                        print(dict_log)
 
                 case _ if mypath.is_file():
                     try:
                         file_size = os.path.getsize(mypath)
                         if (file_size > MyWorker.max_size):
-                            result = [(mypath, None, STATES.TOO_LARGE)]
+                            result = (mypath, None, file_size, STATES.TOO_LARGE)
                         else:
                             hash_ = MyWorker.hash_file(mypath)
-                            result = (mypath, hash_, STATES.SUCCESS)
-                            MyWorker.normalizer(event=event_get, result=result)
+                            result = (mypath, hash_, file_size, STATES.SUCCESS)
+                        dict_log = MyWorker.normalizer(event=event_get, result=result)
+                        print(dict_log)
+
                     except OSError: #Если файла уже не существует или больше не доступен
-                        result = [(mypath, None, STATES.ERROR)]
+                        result = (mypath, None, None, STATES.ERROR)
+                        dict_log = MyWorker.normalizer(event=event_get, result=result)
+                        print(dict_log)
                 case _ :
-                    result = [(mypath, None, STATES.ERROR)]
+                    result = (mypath, None, None, STATES.ERROR)
+                    dict_log = MyWorker.normalizer(event=event_get, result=result)
+                    print(dict_log)
 
     @staticmethod
-    def normalizer(event: FileSystemEvent,  result: tuple[Path | None, str | None, STATES]):
-        file_path, file_hash, state = result
+    def normalizer(event: FileSystemEvent, result: tuple[Path | None, str | None, int | None, STATES]) -> dict | None:
+        file_path, file_hash, size, state = result
+        dt = datetime.now(timezone.utc)
+        timestamp = dt.timestamp()
 
-        if event.event_type == MyWorker.EVENTS[0]:
-            dict_log = {"host": HOSTNAME, "source": "watchdog_fim", "action": event.event_type, "src_path": file_path, 
-                        "hash": file_hash, "status": state}
-            
-            for key, value in dict_log.items():
-                print(f'{key}: {value}')
+        match event.event_type:
+            case "created":
+                dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
+                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": None,
+                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state}
+            case "modified":
+                dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
+                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": None,
+                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state}
+            case "deleted":
+                dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
+                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": None,
+                            "event_is_directory":event.is_directory, "sha256": None, "size": None, "status": state}
+            case "moved":
+                dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
+                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": event.dest_path,
+                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state}
+            case _ :
+                return None
+        return dict_log
 
     @staticmethod
     def return_path(event: FileSystemEvent) -> Path | None:
@@ -103,11 +134,11 @@ class MyWorker:
         return digest.hexdigest()
 
     @staticmethod
-    def walk_dir(path: Path) -> list[tuple[Path | None, str | None, STATES]]:
+    def walk_dir(path: Path) -> list[tuple[Path | None, str | None, int | None, STATES]]:
         result_array = []
     
         def walk_error_handler(exception: OSError):
-            result_array.append((None if exception.filename is None else Path(exception.filename), None, STATES.ERROR))
+            result_array.append((None if exception.filename is None else Path(exception.filename), None, None, STATES.ERROR))
 
         for dirpath, subdirs, filenames in os.walk(path, onerror=walk_error_handler):
             for file in filenames:
@@ -116,10 +147,10 @@ class MyWorker:
                 try:
                     file_size = os.path.getsize(file_path)
                     if (file_size > MyWorker.max_size):
-                        result_array.append((file_path, None, STATES.TOO_LARGE))
+                        result_array.append((file_path, None, file_size, STATES.TOO_LARGE))
                     else:
                         file_hash = MyWorker.hash_file(file_path)
-                        result_array.append((file_path, file_hash, STATES.SUCCESS))
+                        result_array.append((file_path, file_hash, file_size, STATES.SUCCESS))
                 except OSError:
-                    result_array.append((file_path, None, STATES.ERROR))
+                    result_array.append((file_path, None, None, STATES.ERROR))
         return result_array

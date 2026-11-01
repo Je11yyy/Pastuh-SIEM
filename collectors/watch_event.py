@@ -43,14 +43,18 @@ class MyHandler(FileSystemEventHandler):
     def filter_dir(event: FileSystemEvent) -> bool:
         dir_path = Path(os.path.realpath(TARGETS[0]))
         event_src_path = Path(os.path.realpath(event.src_path))
+        src_inside = event_src_path.is_relative_to(dir_path)
 
-        if event_src_path.is_relative_to(dir_path):
-            return True
+        if event.event_type == "created":
+            return src_inside
 
-        if event.event_type == MyHandler.EVENTS[3]:
+        if event.event_type == "deleted":
+            return src_inside
+
+        if event.event_type == "moved":
             event_dest_path = Path(os.path.realpath(event.dest_path))
-            if event_dest_path.is_relative_to(dir_path):
-                return True
+            dest_inside = event_dest_path.is_relative_to(dir_path)
+            return src_inside or dest_inside
         return False
 
     def on_any_event(self, event: FileSystemEvent) -> None:
