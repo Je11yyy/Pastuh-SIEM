@@ -4,18 +4,21 @@ from pathlib import Path
 import hashlib
 from watchdog.events import FileSystemEvent
 from datetime import datetime, timezone
-from enum import Enum, auto
+from enum import Enum
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from models import queue_logs
 from config import TARGETS, HOSTNAME
 
 class STATES(Enum):
-    SUCCESS = auto()
-    TOO_LARGE = auto()
-    DELETED = auto()
-    ERROR = auto()
-    SKIPPED = auto()
+    SUCCESS = 'SUCCESS'
+    TOO_LARGE = 'TOO_LARGE'
+    DELETED = 'DELETED'
+    ERROR = 'ERROR'
+    SKIPPED = 'SKIPPED'
+
+    def __str__(self):
+        return str(self.value)
 
 class MyWorker:
     """CLass to process events in system from queue"""
@@ -76,20 +79,20 @@ class MyWorker:
         match event.event_type:
             case "created":
                 dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
-                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": None,
-                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state}
+                            "action": event.event_type, "path": None if file_path is None else str(file_path), "src_path": event.src_path, "dest_path": None,
+                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state.value}
             case "modified":
                 dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
-                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": None,
-                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state}
+                            "action": event.event_type, "path": None if file_path is None else str(file_path), "src_path": event.src_path, "dest_path": None,
+                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state.value}
             case "deleted":
                 dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
-                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": None,
-                            "event_is_directory":event.is_directory, "sha256": None, "size": None, "status": state}
+                            "action": event.event_type, "path": None if file_path is None else str(file_path), "src_path": event.src_path, "dest_path": None,
+                            "event_is_directory":event.is_directory, "sha256": None, "size": None, "status": state.value}
             case "moved":
                 dict_log = {"timestamp": timestamp, "host": HOSTNAME, "source": "watchdog_fim", 
-                            "action": event.event_type, "path": None if file_path is None else Path(file_path), "src_path": event.src_path, "dest_path": event.dest_path,
-                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state}
+                            "action": event.event_type, "path": None if file_path is None else str(file_path), "src_path": event.src_path, "dest_path": event.dest_path,
+                            "event_is_directory":event.is_directory, "sha256": file_hash, "size": size, "status": state.value}
             case _ :
                 return None
         return dict_log
