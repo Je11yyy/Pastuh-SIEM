@@ -16,9 +16,9 @@ class STATES(Enum):
     DELETED = 'DELETED'
     ERROR = 'ERROR'
     SKIPPED = 'SKIPPED'
-
-    def __str__(self):
-        return str(self.value)
+    UNKNOWN = 'UNKNOWN'
+    UNCHANGED = 'UNCHANGED'
+    CHANGED = 'CHANGED'
 
 class MyWorker:
     """CLass to process events in system from queue"""
@@ -26,7 +26,7 @@ class MyWorker:
     max_size = 128000
 
     @staticmethod
-    def work_queue():
+    def work_queue(writer, base_hash: dict | None):
         while True:
             event_get = queue_logs.get()
             if event_get == "STOP":
@@ -41,14 +41,15 @@ class MyWorker:
                     else:
                         continue
                     dict_log =  MyWorker.normalizer(event=event_get, result=result)
-                    print(dict_log)
+                    writer.write_record(dict_log)
 
                 case _ if mypath.is_dir():
-                    results = MyWorker.walk_dir(mypath)
-                    
+                    results = MyWorker.walk_dir(mypath, base_hash)
                     for elem in results:
                         dict_log =  MyWorker.normalizer(event=event_get, result=elem)
-                        print(dict_log)
+                        if dict_log.get("status") == "UNCHANGED":
+                            continue
+                        writer.write_record(dict_log)
 
                 case _ if mypath.is_file():
                     try:
@@ -57,18 +58,27 @@ class MyWorker:
                             result = (mypath, None, file_size, STATES.TOO_LARGE)
                         else:
                             hash_ = MyWorker.hash_file(mypath)
-                            result = (mypath, hash_, file_size, STATES.SUCCESS)
+                            result = (mypath, hash_, file_size, STATES.UNKNOWN)
+                            if base_hash != None and len(base_hash) != 0:
+                                if base_hash.get(str(mypath)):
+                                    if base_hash.get(str(mypath)) != hash_:
+                                        result = (mypath, hash_, file_size, STATES.CHANGED)
+                                    else:
+                                        result = (mypath, hash_, file_size, STATES.UNCHANGED)
+                            
                         dict_log = MyWorker.normalizer(event=event_get, result=result)
-                        print(dict_log)
+                        if dict_log.get("status") == "UNCHANGED":
+                            continue
+                        writer.write_record(dict_log)
 
                     except OSError: #Если файла уже не существует или больше не доступен
                         result = (mypath, None, None, STATES.ERROR)
                         dict_log = MyWorker.normalizer(event=event_get, result=result)
-                        print(dict_log)
+                        writer.write_record(dict_log)
                 case _ :
                     result = (mypath, None, None, STATES.ERROR)
                     dict_log = MyWorker.normalizer(event=event_get, result=result)
-                    print(dict_log)
+                    writer.write_record(dict_log)
 
     @staticmethod
     def normalizer(event: FileSystemEvent, result: tuple[Path | None, str | None, int | None, STATES]) -> dict | None:
@@ -137,7 +147,7 @@ class MyWorker:
         return digest.hexdigest()
 
     @staticmethod
-    def walk_dir(path: Path) -> list[tuple[Path | None, str | None, int | None, STATES]]:
+    def walk_dir(path: Path, base_hash: dict | None) -> list[tuple[Path | None, str | None, int | None, STATES]]:
         result_array = []
     
         def walk_error_handler(exception: OSError):
@@ -146,14 +156,26 @@ class MyWorker:
         for dirpath, subdirs, filenames in os.walk(path, onerror=walk_error_handler):
             for file in filenames:
                 file_path = Path(os.path.join(dirpath, file))
-
+                if file_path.is_symlink():
+                    result_array.append((file_path, None, None, STATES.SKIPPED))
+                    continue
                 try:
                     file_size = os.path.getsize(file_path)
                     if (file_size > MyWorker.max_size):
                         result_array.append((file_path, None, file_size, STATES.TOO_LARGE))
                     else:
                         file_hash = MyWorker.hash_file(file_path)
-                        result_array.append((file_path, file_hash, file_size, STATES.SUCCESS))
+                        if base_hash != None and len(base_hash) != 0:
+                            if base_hash.get(str(file_path)):
+                                if base_hash.get(str(file_path)) != file_hash:
+                                    result_array.append((file_path, file_hash, file_size, STATES.CHANGED))
+                                else:
+                                    result_array.append((file_path, file_hash, file_size, STATES.UNCHANGED))
+                            else:
+                                result_array.append((file_path, file_hash, file_size, STATES.UNKNOWN))
+                        else:
+                            result_array.append((file_path, file_hash, file_size, STATES.UNKNOWN))
+
                 except OSError:
                     result_array.append((file_path, None, None, STATES.ERROR))
         return result_array
