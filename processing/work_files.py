@@ -27,6 +27,28 @@ class MyWorker:
 
     @staticmethod
     def work_queue(writer, base_hash: dict | None):
+        last_by_path: dict[str, tuple] = {}
+        def deduplication(record: dict | None):
+            if record is None or record.get("status") == "UNCHANGED":
+                return
+
+            path = record.get("path")
+            action = record.get("action")
+            if path is None:
+                writer.write_record(record)
+                return
+
+            if action == 'moved':
+                signature = (action, record.get("src_path"), record.get("dest_path"), record.get("sha256"), record.get("size"), record.get("status"))
+            else:
+                signature = (action, record.get("sha256"), record.get("size"), record.get("status"))
+
+            if last_by_path.get(path) == signature:
+                return
+
+            writer.write_record(record)
+            last_by_path[path] = signature
+
         while True:
             event_get = queue_logs.get()
             if event_get == "STOP":
@@ -41,15 +63,13 @@ class MyWorker:
                     else:
                         continue
                     dict_log =  MyWorker.normalizer(event=event_get, result=result)
-                    writer.write_record(dict_log)
+                    deduplication(dict_log)
 
                 case _ if mypath.is_dir():
                     results = MyWorker.walk_dir(mypath, base_hash)
                     for elem in results:
                         dict_log =  MyWorker.normalizer(event=event_get, result=elem)
-                        if dict_log.get("status") == "UNCHANGED":
-                            continue
-                        writer.write_record(dict_log)
+                        deduplication(dict_log)
 
                 case _ if mypath.is_file():
                     try:
@@ -67,18 +87,16 @@ class MyWorker:
                                         result = (mypath, hash_, file_size, STATES.UNCHANGED)
                             
                         dict_log = MyWorker.normalizer(event=event_get, result=result)
-                        if dict_log.get("status") == "UNCHANGED":
-                            continue
-                        writer.write_record(dict_log)
+                        deduplication(dict_log)
 
                     except OSError: #Если файла уже не существует или больше не доступен
                         result = (mypath, None, None, STATES.ERROR)
                         dict_log = MyWorker.normalizer(event=event_get, result=result)
-                        writer.write_record(dict_log)
+                        deduplication(dict_log)
                 case _ :
                     result = (mypath, None, None, STATES.ERROR)
                     dict_log = MyWorker.normalizer(event=event_get, result=result)
-                    writer.write_record(dict_log)
+                    deduplication(dict_log)
 
     @staticmethod
     def normalizer(event: FileSystemEvent, result: tuple[Path | None, str | None, int | None, STATES]) -> dict | None:
