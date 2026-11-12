@@ -13,11 +13,6 @@ def main() -> None:
     baseline_reader = BaselineReader(Path(os.path.realpath(BASE_FILE)))
     base_hash = baseline_reader.read_file()
 
-    if base_hash is None:
-        print("Baseline file doesn't exist; files will be UNKNOWN")
-    elif not base_hash:
-        print("Baseline is empty; files will be UNKNOWN")
-
     writer = JsonlWriter(
         path=Path(os.path.realpath(EVENTS_FILE)),
         max_bytes=MAX_BYTES,

@@ -57,7 +57,11 @@ class MyWorker:
             match mypath:
                 case None:
                     if event_get.event_type == "deleted":
-                        result = (Path(event_get.src_path), None, None, STATES.DELETED)
+                        result = (Path(event_get.src_path), None, None, STATES.UNKNOWN)
+                        if base_hash != None and len(base_hash) != 0:
+                            if str(Path(event_get.src_path)) in base_hash:
+                                result = (Path(event_get.src_path), None, None, STATES.DELETED)
+
                     elif event_get.event_type == "moved":
                         result = (Path(event_get.src_path), None, None, STATES.SKIPPED)
                     else:
@@ -80,7 +84,7 @@ class MyWorker:
                             hash_ = MyWorker.hash_file(mypath)
                             result = (mypath, hash_, file_size, STATES.UNKNOWN)
                             if base_hash != None and len(base_hash) != 0:
-                                if base_hash.get(str(mypath)):
+                                if str(mypath) in base_hash:
                                     if base_hash.get(str(mypath)) != hash_:
                                         result = (mypath, hash_, file_size, STATES.CHANGED)
                                     else:
@@ -184,7 +188,7 @@ class MyWorker:
                     else:
                         file_hash = MyWorker.hash_file(file_path)
                         if base_hash != None and len(base_hash) != 0:
-                            if base_hash.get(str(file_path)):
+                            if str(file_path) in base_hash:
                                 if base_hash.get(str(file_path)) != file_hash:
                                     result_array.append((file_path, file_hash, file_size, STATES.CHANGED))
                                 else:
