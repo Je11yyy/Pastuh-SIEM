@@ -219,3 +219,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SIEM runtime state: the baseline and the journal are created by the program,
+# not shipped with it.
+SIEM_logs/
+storage/baseline.json
+__pycache__/
+
+# FIM watch area: local runtime data, created on the host before start.
+watch/
+
+# Transfer archive built for the Debian VM.
+siem.tar.gz

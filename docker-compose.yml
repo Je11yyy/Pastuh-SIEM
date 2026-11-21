@@ -1,0 +1,27 @@
+services:
+  siem:
+    build: .
+    image: sentinelsiem:lab5
+    container_name: siem
+    restart: unless-stopped
+
+    environment:
+      SIEM_STATE_DIR: /state
+      SIEM_TARGETS: '[{"path":"/watch","recursive":true}]'
+      SIEM_LOG_SOURCES: '[{"kind":"sshd","path":"/logs/auth.log"},{"kind":"apache","path":"/logs/apache2/access.log"}]'
+      SIEM_LOG_POLL_INTERVAL: "1.0"
+      SIEM_SSH_FAIL_THRESHOLD: "5"
+      SIEM_SSH_FAIL_WINDOW: "60"
+      SIEM_HTTP_FAIL_THRESHOLD: "5"
+      SIEM_HTTP_FAIL_WINDOW: "60"
+      SIEM_APACHE_ALERT_STATUSES: "[401,500,502,503]"
+
+    volumes:
+      - ${WATCH_DIR:-./watch}:/watch
+      - /var/log:/logs:ro
+      - siem-state:/state
+
+    stop_grace_period: 20s
+
+volumes:
+  siem-state:
