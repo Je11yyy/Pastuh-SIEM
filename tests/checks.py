@@ -5,7 +5,9 @@ import os
 import sys
 import tempfile
 import threading
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -14,7 +16,7 @@ import config
 from collectors.log_tail import LogTailer
 from manage import enroll_file, load_entries, remove_entry
 from models import STOP, queue_logs
-from parsers import parse
+from parsers import MONTHS, parse, sshd_time
 from processing.rules import Rules
 from processing.work_files import MyWorker
 from storage.reader import BaselineReader, baseline_key
@@ -118,6 +120,12 @@ def test_parsers():
     check("sshd failed parsed", failed["action"] == "ssh_login_failed")
     check("sshd user and ip", failed["user"] == "admin" and failed["ip"] == "203.0.113.9")
     check("sshd port and time", failed["port"] == 4022 and isinstance(failed["event_time"], float))
+    zone = ZoneInfo("Europe/Chisinau")
+    now = datetime.now(zone)
+    month = next(name for name, number in MONTHS.items() if number == now.month)
+    text = f"{month} {now.day} 12:00:00"
+    expected = datetime(now.year, now.month, now.day, 12, tzinfo=zone).timestamp()
+    check("sshd source timezone", sshd_time(text, "Europe/Chisinau") == expected)
     check(
         "sshd accepted parsed",
         parse("sshd", "Nov 16 09:00:02 h sshd-session[9]: Accepted password for demo from 192.0.2.50 port 51000 ssh2")["action"]

@@ -36,6 +36,7 @@ else:
 
 LOG_SOURCES = _env("SIEM_LOG_SOURCES", [])
 LOG_POLL_INTERVAL = float(os.environ.get("SIEM_LOG_POLL_INTERVAL", "1.0"))
+SSH_TIMEZONE = os.environ.get("SIEM_SSH_TIMEZONE")
 
 HTTP_FAIL_THRESHOLD = int(os.environ.get("SIEM_HTTP_FAIL_THRESHOLD", "5"))
 HTTP_FAIL_WINDOW = float(os.environ.get("SIEM_HTTP_FAIL_WINDOW", "60"))

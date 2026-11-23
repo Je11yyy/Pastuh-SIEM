@@ -1,14 +1,15 @@
 services:
-  siem:
+  pastuh:
     build: .
-    image: sentinelsiem:lab5
-    container_name: siem
+    image: pastuh:siem
+    container_name: pastuh
     restart: unless-stopped
 
     environment:
       SIEM_STATE_DIR: /state
       SIEM_TARGETS: '[{"path":"/watch","recursive":true}]'
       SIEM_LOG_SOURCES: '[{"kind":"sshd","path":"/logs/auth.log"},{"kind":"apache","path":"/logs/apache2/access.log"}]'
+      SIEM_SSH_TIMEZONE: ${SIEM_SSH_TIMEZONE:-Europe/Chisinau}
       SIEM_LOG_POLL_INTERVAL: "1.0"
       SIEM_SSH_FAIL_THRESHOLD: "5"
       SIEM_SSH_FAIL_WINDOW: "60"
@@ -18,7 +19,8 @@ services:
 
     volumes:
       - ${WATCH_DIR:-./watch}:/watch
-      - /var/log:/logs:ro
+      - /var/log/auth.log:/logs/auth.log:ro
+      - /var/log/apache2/access.log:/logs/apache2/access.log:ro
       - siem-state:/state
 
     stop_grace_period: 20s

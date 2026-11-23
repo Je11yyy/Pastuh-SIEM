@@ -1,6 +1,9 @@
 import re
 from datetime import datetime, timedelta, timezone
 from time import mktime
+from zoneinfo import ZoneInfo
+
+from config import SSH_TIMEZONE
 
 MONTHS = {
     "Jan": 1,
@@ -52,7 +55,7 @@ def parse_sshd(line):
     if match is None:
         message, event_time = line, None
     else:
-        message, event_time = match.group("msg"), sshd_time(match.group("ts"))
+        message, event_time = match.group("msg"), sshd_time(match.group("ts"), SSH_TIMEZONE)
 
     failed = SSHD_FAILED.search(message)
     if failed is not None:
@@ -110,26 +113,43 @@ def parse_apache(line):
     }
 
 
-def sshd_time(text):
-    """`Nov 16 09:00:01` -> local epoch. The log has no year, so guess it."""
+def sshd_time(text, timezone_name=None):
     match = SSHD_TIME.match(text)
     if match is None or match.group("mon") not in MONTHS:
         return None
 
-    now = datetime.now().timestamp()
-    for year in (datetime.now().year, datetime.now().year - 1):
+    if timezone_name is not None:
+        source_zone = ZoneInfo(timezone_name)
+        current_year = datetime.now(source_zone).year
+    else:
+        source_zone = None
+        current_year = datetime.now().year
+
+    now = datetime.now(timezone.utc).timestamp()
+    for year in (current_year, current_year - 1):
         try:
-            stamp = mktime(
-                (
+            if source_zone is None:
+                stamp = mktime(
+                    (
+                        year,
+                        MONTHS[match.group("mon")],
+                        int(match.group("day")),
+                        int(match.group("hour")),
+                        int(match.group("minute")),
+                        int(match.group("second")),
+                        0, 0, -1,
+                    )
+                )
+            else:
+                stamp = datetime(
                     year,
                     MONTHS[match.group("mon")],
                     int(match.group("day")),
                     int(match.group("hour")),
                     int(match.group("minute")),
                     int(match.group("second")),
-                    0, 0, -1,
-                )
-            )
+                    tzinfo=source_zone,
+                ).timestamp()
         except (OverflowError, ValueError):
             return None
         if stamp <= now + 86_400:

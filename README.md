@@ -1,4 +1,4 @@
-# SentinelSIEM
+# Pastuh
 
 Учебный SIEM: контроль целостности файлов (FIM) и разбор SSH/Apache логов в один
 журнал JSONL. Финальная сцена — Docker-контейнер на Debian, где работают и FIM,
@@ -36,13 +36,13 @@ mkdir -p watch
 export WATCH_DIR=$PWD/watch
 
 docker compose up -d
-docker compose logs -f siem
+docker compose logs -f pastuh
 ```
 
 Журнал:
 
 ```bash
-docker compose exec siem tail -20 /state/events.jsonl
+docker compose exec pastuh tail -20 /state/events.jsonl
 ```
 
 Событие FIM — изменить любой файл в отслеживаемом каталоге:
@@ -60,9 +60,9 @@ docker compose down -v
 ## Baseline
 
 ```bash
-docker compose exec siem python manage.py enroll /watch/sample.txt
-docker compose exec siem python manage.py show
-docker compose exec siem python manage.py remove /watch/sample.txt
+docker compose exec pastuh python manage.py enroll /watch/sample.txt
+docker compose exec pastuh python manage.py show
+docker compose exec pastuh python manage.py remove /watch/sample.txt
 ```
 
 `enroll` и `remove` — единственный способ менять baseline; Worker его только читает.
@@ -71,7 +71,7 @@ docker compose exec siem python manage.py remove /watch/sample.txt
 
 ```bash
 python3 tests/checks.py                              # на Debian с watchdog
-docker compose run --rm siem python tests/checks.py  # внутри Debian-образа
+docker compose run --rm pastuh python tests/checks.py  # внутри Debian-образа
 ```
 
 ## Конфигурация
@@ -83,9 +83,12 @@ docker compose run --rm siem python tests/checks.py  # внутри Debian-об�
 | `SIEM_LOG_SOURCES` | `[{"kind":"sshd","path":"/logs/auth.log"}]` |
 | `SIEM_LOG_POLL_INTERVAL` | период опроса логов |
 | `SIEM_SSH_FAIL_THRESHOLD` / `SIEM_SSH_FAIL_WINDOW` | порог и окно SSH |
+| `SIEM_SSH_TIMEZONE` | IANA timezone источника SSH; Compose по умолчанию использует `Europe/Chisinau`, можно переопределить |
 | `SIEM_HTTP_FAIL_THRESHOLD` / `SIEM_HTTP_FAIL_WINDOW` | порог и окно для 403 с одного IP |
 | `SIEM_APACHE_ALERT_STATUSES` | `[401,500,502,503]` |
 | `WATCH_DIR` (compose) | хостовый каталог, монтируемый в `/watch` |
+
+На Debian Compose подключает только `/var/log/auth.log` и `/var/log/apache2/access.log`, оба read-only. Убедись, что оба файла существуют и доступны Docker до запуска. На Debian 12 `auth.log` может отсутствовать без rsyslog; расположение и формат SSH-записей зависят от конфигурации системы. Приложение не настраивает rsyslog или Apache за тебя.
 
 Локально без Docker:
 
@@ -118,4 +121,6 @@ Nov 16 09:00:01 host sshd[1234]: Failed password for invalid user admin from 203
 * хвост старого файла может потеряться при `rename`-ротации;
 * в `auth.log` нет года — берётся текущий;
 * правила простые: порог и окно, без корреляции;
-* в контейнер монтируется `/var/log` в режиме ro, остальная ФС хоста (включая `/etc`) недоступна.
+* контейнеру доступны только выбранные файлы SSH/Apache логов в режиме ro; `/etc` и остальная ФС хоста не монтируются;
+* на Debian проверены реальные FIM/Apache события, `http_403_flood` и `ssh_bruteforce`; SSH syslog-время требует `SIEM_SSH_TIMEZONE`, так как в строке нет года и зоны;
+* версионирование файлов и ручное восстановление в staging ещё не реализованы.
