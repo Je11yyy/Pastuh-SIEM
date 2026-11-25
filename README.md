@@ -25,19 +25,39 @@ tailer (SSH/Apache) ─┘                │
 | `processing/rules.py` | SSH brute force и HTTP-статусы |
 | `storage/reader.py` | `BaselineReader` + `baseline_key` |
 | `storage/writer.py` | JSONL с ротацией |
-| `manage.py` | CLI baseline: `enroll`, `remove`, `show` |
+| `manage.py` | CLI baseline и версий файлов: `enroll`, `remove`, `show`, `snapshot`, `versions`, `restore`, `delete-version` |
 
 ## Запуск (Debian + Docker)
 
 Отслеживаемый каталог задаётся на хосте через `WATCH_DIR` (по умолчанию `./watch`), логи берутся из настоящего `/var/log` в режиме read-only.
 
 ```bash
-mkdir -p watch
+mkdir -p watch backups restore-staging
 export WATCH_DIR=$PWD/watch
 
 docker compose up -d
 docker compose logs -f pastuh
 ```
+
+`backups/` подключается в контейнер как `/backups`, а `restore-staging/` — как `/staging`. Оба каталога находятся вне `/watch`. Монтирования SSH- и Apache-логов доступны только для чтения.
+
+### Отслеживание файлов и каталогов вне `WATCH_DIR`
+
+Контейнер видит только файлы, которые Docker подключил внутрь `/watch`. Чтобы наблюдать выбранный путь хоста, добавь bind mount в `volumes` сервиса `pastuh`, направив его в отдельный путь внутри `/watch`. Например:
+
+```yaml
+      - /home/user/test:/watch/home-test:ro
+      - /etc/hosts:/watch/hosts:ro
+```
+
+После применения конфигурации, например командой `docker compose up -d --force-recreate`, FIM будет наблюдать подключённые пути рекурсивно. Файл `/home/user/test/demo.txt` будет доступен как `/watch/home-test/demo.txt`, а `/etc/hosts` — как `/watch/hosts`. Для ручного снимка указывается именно контейнерный путь:
+
+```bash
+docker compose exec pastuh python manage.py snapshot /watch/home-test/demo.txt
+docker compose exec pastuh python manage.py snapshot /watch/hosts
+```
+
+Каталог тоже можно подключить целиком, например `/etc:/watch/etc:ro`, но это предоставляет контейнеру доступ ко всему `/etc`; для демонстрации и обычного использования безопаснее подключать только нужные файлы или каталоги. Режим `:ro` защищает источник от записи из контейнера и не мешает FIM или созданию снимка. Путь источника на хосте должен существовать. Подключённый внешний файл отображается внутри корня `/watch`, поэтому проходит обычные ограничения snapshot: обычный файл, не symlink, размер до 1 MiB. Снимки создаются вручную, не автоматически при FIM-событии.
 
 Журнал:
 
@@ -67,6 +87,21 @@ docker compose exec pastuh python manage.py remove /watch/sample.txt
 
 `enroll` и `remove` — единственный способ менять baseline; Worker его только читает.
 
+## Версии файлов
+
+Snapshot создаётся оператором явно, не автоматически при FIM-событии. Источник — один обычный файл внутри `/watch`, не symlink, размером не более 1 MiB. Всего хранится не больше 20 версий; при заполнении новая версия не создаётся, старые автоматически не удаляются.
+
+```bash
+docker compose exec pastuh python manage.py snapshot /watch/sample.txt
+docker compose exec pastuh python manage.py versions /watch/sample.txt
+docker compose exec pastuh python manage.py versions
+docker compose exec pastuh python manage.py restore <version-id>
+docker compose exec pastuh python manage.py delete-version <version-id>
+```
+
+`restore` сверяет размер и SHA-256 snapshot, затем записывает файл по тому же относительному пути под `/staging`. Path traversal и уже существующий файл назначения запрещены; оригинал не перезаписывается.
+При достижении лимита 20 сначала удали выбранную версию явной командой `delete-version`; автоматического удаления старых версий нет.
+
 ## Тесты
 
 ```bash
@@ -79,6 +114,8 @@ docker compose run --rm pastuh python tests/checks.py  # внутри Debian-о�
 | Переменная | Смысл |
 |---|---|
 | `SIEM_STATE_DIR` | каталог состояния (journal, baseline, cursors) |
+| `SIEM_BACKUP_DIR` / `SIEM_STAGING_DIR` | каталоги версий и staging для ручного восстановления |
+| `SIEM_WATCH_ROOT` | корень, из которого разрешены snapshots; в Docker — `/watch` |
 | `SIEM_TARGETS` | `[{"path":"/watch","recursive":true}]` |
 | `SIEM_LOG_SOURCES` | `[{"kind":"sshd","path":"/logs/auth.log"}]` |
 | `SIEM_LOG_POLL_INTERVAL` | период опроса логов |
@@ -88,7 +125,7 @@ docker compose run --rm pastuh python tests/checks.py  # внутри Debian-о�
 | `SIEM_APACHE_ALERT_STATUSES` | `[401,500,502,503]` |
 | `WATCH_DIR` (compose) | хостовый каталог, монтируемый в `/watch` |
 
-На Debian Compose подключает только `/var/log/auth.log` и `/var/log/apache2/access.log`, оба read-only. Убедись, что оба файла существуют и доступны Docker до запуска. На Debian 12 `auth.log` может отсутствовать без rsyslog; расположение и формат SSH-записей зависят от конфигурации системы. Приложение не настраивает rsyslog или Apache за тебя.
+Базовая конфигурация Compose подключает `/var/log/auth.log` и `/var/log/apache2/access.log`, оба read-only. Дополнительные пути хоста подключаются отдельными bind mounts внутрь `/watch` (см. пример выше). Убедись, что источники существуют и доступны Docker до запуска. На Debian 12 `auth.log` может отсутствовать без rsyslog; расположение и формат SSH-записей зависят от конфигурации системы. Приложение не настраивает rsyslog или Apache за тебя.
 
 Локально без Docker:
 
@@ -121,6 +158,8 @@ Nov 16 09:00:01 host sshd[1234]: Failed password for invalid user admin from 203
 * хвост старого файла может потеряться при `rename`-ротации;
 * в `auth.log` нет года — берётся текущий;
 * правила простые: порог и окно, без корреляции;
-* контейнеру доступны только выбранные файлы SSH/Apache логов в режиме ro; `/etc` и остальная ФС хоста не монтируются;
+* контейнер имеет доступ только к явно подключённым Docker mounts; дополнительные файлы и каталоги хоста нужно подключить внутрь `/watch`, а широкие mounts (например, весь `/etc` или корень файловой системы) расширяют доступ контейнера и требуют осторожности;
 * на Debian проверены реальные FIM/Apache события, `http_403_flood` и `ssh_bruteforce`; SSH syslog-время требует `SIEM_SSH_TIMEZONE`, так как в строке нет года и зоны;
-* версионирование файлов и ручное восстановление в staging ещё не реализованы.
+* snapshots создаются вручную; автоматическая версия при каждом FIM-событии не предусмотрена;
+* при заполнении хранилища (20 версий суммарно) новая версия не создаётся, старые автоматически не удаляются;
+* restore создаёт копию только в staging и отказывает, если целевой файл уже существует.

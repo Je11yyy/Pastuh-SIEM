@@ -34,6 +34,12 @@ else:
     BASE_FILE = BASE_DIR / "storage" / "baseline.json"
     CURSOR_DIR = BASE_DIR / "storage" / "cursors"
 
+BACKUP_DIR = Path(os.environ.get("SIEM_BACKUP_DIR", BASE_DIR / "backups"))
+STAGING_DIR = Path(os.environ.get("SIEM_STAGING_DIR", BASE_DIR / "restore-staging"))
+WATCH_ROOT = Path(os.environ.get("SIEM_WATCH_ROOT", "/watch"))
+SNAPSHOT_MAX_SIZE = 1_048_576
+MAX_SNAPSHOTS = 20
+
 LOG_SOURCES = _env("SIEM_LOG_SOURCES", [])
 LOG_POLL_INTERVAL = float(os.environ.get("SIEM_LOG_POLL_INTERVAL", "1.0"))
 SSH_TIMEZONE = os.environ.get("SIEM_SSH_TIMEZONE")

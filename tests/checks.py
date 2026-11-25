@@ -21,6 +21,7 @@ from processing.rules import Rules
 from processing.work_files import MyWorker
 from storage.reader import BaselineReader, baseline_key
 from storage.writer import JsonlWriter
+from storage.versions import VersionStore
 from watchdog.events import (
     DirCreatedEvent,
     DirDeletedEvent,
@@ -106,6 +107,115 @@ def test_baseline():
         check("duplicate keys rejected", False)
     except ValueError:
         check("duplicate keys rejected", True)
+
+
+def test_versions():
+    section("versions")
+    folder = WORK / "versions"
+    watch = folder / "watch"
+    backup = folder / "backups"
+    staging = folder / "staging"
+    outside = folder / "outside"
+    watch.mkdir(parents=True)
+    outside.mkdir()
+    source = watch / "nested" / "sample.txt"
+    source.parent.mkdir()
+    source.write_text("version one")
+
+    old_targets = list(config.TARGETS)
+    config.TARGETS[:] = [{"path": str(watch), "recursive": True}]
+    store = VersionStore(backup, staging, watch, scope_check=config.in_scope)
+    first = store.snapshot(source)
+    check(
+        "snapshot stores size and SHA-256",
+        first["size"] == len(b"version one") and first["sha256"] == sha(source),
+    )
+    check("snapshot content is stored", (backup / "objects" / f"{first['id']}.bin").read_bytes() == b"version one")
+
+    source.write_text("version two")
+    second = store.snapshot(source)
+    listed = store.list_versions(source)
+    check("versions list newest first", [item["id"] for item in listed] == [second["id"], first["id"]])
+
+    restored = store.restore(first["id"])
+    staged = staging / "nested" / "sample.txt"
+    check(
+        "restore recreates source-relative path",
+        Path(restored["path"]) == staging.resolve() / "nested" / "sample.txt",
+    )
+    check("restore SHA-256 matches snapshot", sha(staged) == first["sha256"])
+    check("restore does not overwrite source", source.read_text() == "version two")
+    try:
+        store.restore(second["id"])
+        check("existing staging target is refused", False)
+    except ValueError:
+        check("existing staging target is refused", True)
+
+    link = watch / "link.txt"
+    os.symlink(source, link)
+    directory = watch / "directory"
+    directory.mkdir()
+    large = watch / "large.bin"
+    large.write_bytes(b"x" * (1_048_576 + 1))
+    for label, action in (
+        ("symlink snapshot refused", lambda: store.snapshot(link)),
+        ("directory snapshot refused", lambda: store.snapshot(directory)),
+        ("oversized snapshot refused", lambda: store.snapshot(large)),
+        ("outside watch root refused", lambda: store.snapshot(outside / "file.txt")),
+    ):
+        try:
+            action()
+            check(label, False)
+        except ValueError:
+            check(label, True)
+
+    capped = VersionStore(
+        folder / "capped-backups",
+        folder / "capped-staging",
+        watch,
+        max_versions=2,
+        scope_check=config.in_scope,
+    )
+    one = capped.snapshot(source)
+    two = capped.snapshot(source)
+    try:
+        capped.snapshot(source)
+        check("snapshot cap refuses without deleting old versions", False)
+    except ValueError:
+        remaining = capped.list_versions()
+        check(
+            "snapshot cap refuses without deleting old versions",
+            len(remaining) == 2 and {item["id"] for item in remaining} == {one["id"], two["id"]},
+        )
+    capped.delete_version(one["id"])
+    three = capped.snapshot(source)
+    remaining = capped.list_versions()
+    check(
+        "explicit version deletion frees one slot",
+        len(remaining) == 2
+        and {item["id"] for item in remaining} == {two["id"], three["id"]},
+    )
+
+    tampered = backup / "objects" / f"{second['id']}.bin"
+    tampered.write_bytes(b"x" * second["size"])
+    staged.unlink()
+    try:
+        store.restore(second["id"])
+        check("tampered snapshot content refused", False)
+    except ValueError:
+        check("tampered snapshot content refused", not staged.exists())
+
+    manifest_path = backup / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["snapshots"][0]["path"] = "../../escape.txt"
+    manifest_path.write_text(json.dumps(manifest))
+    try:
+        store.restore(first["id"])
+        check("manifest path traversal refused", False)
+    except ValueError:
+        check("manifest path traversal refused", not (folder / "escape.txt").exists())
+
+    config.TARGETS[:] = old_targets
 
 
 SSHD_FAILED = (
@@ -332,7 +442,15 @@ def test_fim():
 
 def main():
     print(f"checks in {WORK}")
-    for step in (test_baseline, test_parsers, test_tailer, test_rules, test_pipeline, test_fim):
+    for step in (
+        test_baseline,
+        test_versions,
+        test_parsers,
+        test_tailer,
+        test_rules,
+        test_pipeline,
+        test_fim,
+    ):
         try:
             step()
         except Exception as error:

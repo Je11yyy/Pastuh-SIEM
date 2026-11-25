@@ -9,6 +9,9 @@ services:
       SIEM_STATE_DIR: /state
       SIEM_TARGETS: '[{"path":"/watch","recursive":true}]'
       SIEM_LOG_SOURCES: '[{"kind":"sshd","path":"/logs/auth.log"},{"kind":"apache","path":"/logs/apache2/access.log"}]'
+      SIEM_BACKUP_DIR: /backups
+      SIEM_STAGING_DIR: /staging
+      SIEM_WATCH_ROOT: /watch
       SIEM_SSH_TIMEZONE: ${SIEM_SSH_TIMEZONE:-Europe/Chisinau}
       SIEM_LOG_POLL_INTERVAL: "1.0"
       SIEM_SSH_FAIL_THRESHOLD: "5"
@@ -22,6 +25,8 @@ services:
       - /var/log/auth.log:/logs/auth.log:ro
       - /var/log/apache2/access.log:/logs/apache2/access.log:ro
       - siem-state:/state
+      - ./backups:/backups
+      - ./restore-staging:/staging
 
     stop_grace_period: 20s
 

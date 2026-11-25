@@ -7,8 +7,18 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import BASE_FILE, MAX_SIZE
+from config import (
+    BACKUP_DIR,
+    BASE_FILE,
+    MAX_SIZE,
+    MAX_SNAPSHOTS,
+    SNAPSHOT_MAX_SIZE,
+    STAGING_DIR,
+    WATCH_ROOT,
+    in_scope,
+)
 from storage.reader import BaselineReader, baseline_key
+from storage.versions import VersionStore
 
 
 def load_entries(baseline_path):
@@ -72,7 +82,7 @@ def remove_entry(baseline_path, file_path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="manage.py", description="Manage the FIM baseline.")
+    parser = argparse.ArgumentParser(prog="manage.py", description="Manage Pastuh FIM data.")
     parser.add_argument("-b", "--baseline", type=Path, default=Path(BASE_FILE))
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -83,6 +93,18 @@ def main(argv=None):
     remove.add_argument("path", type=Path)
 
     commands.add_parser("show", help="list trusted files")
+    snapshot = commands.add_parser("snapshot", help="save one file version")
+    snapshot.add_argument("path", type=Path)
+
+    versions = commands.add_parser("versions", help="list saved file versions")
+    versions.add_argument("path", nargs="?", type=Path)
+
+    restore = commands.add_parser("restore", help="restore a version into staging")
+    restore.add_argument("version_id")
+
+    delete_version = commands.add_parser("delete-version", help="delete one saved version")
+    delete_version.add_argument("version_id")
+
     args = parser.parse_args(argv)
 
     try:
@@ -99,10 +121,49 @@ def main(argv=None):
             print(f"entries left: {result['remaining']}")
             return 0
 
-        entries = list(load_entries(args.baseline).items())
-        print(f"entries: {len(entries)}")
-        for path_key, digest in entries:
-            print(f"{digest}  {path_key}")
+        if args.command == "show":
+            entries = list(load_entries(args.baseline).items())
+            print(f"entries: {len(entries)}")
+            for path_key, digest in entries:
+                print(f"{digest}  {path_key}")
+            return 0
+
+        store = VersionStore(
+            BACKUP_DIR,
+            STAGING_DIR,
+            WATCH_ROOT,
+            max_size=SNAPSHOT_MAX_SIZE,
+            max_versions=MAX_SNAPSHOTS,
+            scope_check=in_scope,
+        )
+        if args.command == "snapshot":
+            result = store.snapshot(args.path)
+            print(f"snapshot: {result['id']}")
+            print(f"path: {result['path']}")
+            print(f"size: {result['size']}")
+            print(f"sha256: {result['sha256']}")
+            return 0
+
+        if args.command == "versions":
+            entries = store.list_versions(args.path)
+            print(f"versions: {len(entries)}")
+            for entry in entries:
+                print(
+                    f"{entry['id']}  {entry['created_at']}  {entry['size']} bytes  "
+                    f"{entry['sha256']}  /watch/{entry['path']}"
+                )
+            return 0
+
+        if args.command == "delete-version":
+            result = store.delete_version(args.version_id)
+            print(f"deleted snapshot: {result['id']}")
+            return 0
+
+        result = store.restore(args.version_id)
+        print(f"restored: {result['id']}")
+        print(f"path: {result['path']}")
+        print(f"size: {result['size']}")
+        print(f"sha256: {result['sha256']}")
         return 0
     except (OSError, ValueError) as error:
         print(f"{args.command} failed: {error}")
