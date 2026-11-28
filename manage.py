@@ -93,6 +93,7 @@ def main(argv=None):
     remove.add_argument("path", type=Path)
 
     commands.add_parser("show", help="list trusted files")
+    
     snapshot = commands.add_parser("snapshot", help="save one file version")
     snapshot.add_argument("path", type=Path)
 
