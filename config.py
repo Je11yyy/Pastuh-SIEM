@@ -18,10 +18,7 @@ def _env(name, default):
 
 TARGETS = _env(
     "SIEM_TARGETS",
-    [
-        {"path": "/home/user/test", "recursive": True},
-        {"path": "/etc", "recursive": False, "files": ["hosts", "passwd"]},
-    ],
+    [{"path": str(BASE_DIR / "watch"), "recursive": True}],
 )
 
 _state = os.environ.get("SIEM_STATE_DIR")

@@ -46,11 +46,11 @@ docker compose logs -f pastuh
 Контейнер видит только файлы, которые Docker подключил внутрь `/watch`. Чтобы наблюдать выбранный путь хоста, добавь bind mount в `volumes` сервиса `pastuh`, направив его в отдельный путь внутри `/watch`. Например:
 
 ```yaml
-      - /home/user/test:/watch/home-test:ro
+      - /path/to/test:/watch/home-test:ro
       - /etc/hosts:/watch/hosts:ro
 ```
 
-После применения конфигурации, например командой `docker compose up -d --force-recreate`, FIM будет наблюдать подключённые пути рекурсивно. Файл `/home/user/test/demo.txt` будет доступен как `/watch/home-test/demo.txt`, а `/etc/hosts` — как `/watch/hosts`. Для ручного снимка указывается именно контейнерный путь:
+После применения конфигурации, например командой `docker compose up -d --force-recreate`, FIM будет наблюдать подключённые пути рекурсивно. Файл `/path/to/test/demo.txt` будет доступен как `/watch/home-test/demo.txt`, а `/etc/hosts` — как `/watch/hosts`. Для ручного снимка указывается именно контейнерный путь:
 
 ```bash
 docker compose exec pastuh python manage.py snapshot /watch/home-test/demo.txt
